@@ -1,0 +1,22 @@
+{
+	"schemaVersion": 2,
+	"id": "meeting-brief",
+	"name": "会议纪要",
+	"version": "1.1.0",
+	"category": "协作效率",
+	"author": "1Yie",
+	"description": "从对话或附件中提取决策、待办和未解决的问题。",
+	"homepage": "https://github.com/1Yie/husk-plugins/tree/main/plugins/meeting-brief",
+	"settings": {
+		"language": "中文"
+	},
+	"capabilities": {
+		"commands": [
+			{
+				"name": "brief",
+				"description": "从对话或附件中提取决策、待办和未解决的问题。",
+				"action": "prompt:根据本次对话提供的会议记录整理纪要，分别列出决策、未解决的问题和行动项。给出每项行动的负责人、期限和原文依据，未知信息标为待确认。不要发送消息。 请用{{settings.language}}回答。"
+			}
+		]
+	}
+}

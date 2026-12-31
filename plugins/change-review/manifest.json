@@ -1,0 +1,22 @@
+{
+	"schemaVersion": 2,
+	"id": "change-review",
+	"name": "变更审查",
+	"version": "1.1.0",
+	"category": "代码审查",
+	"author": "1Yie",
+	"description": "按影响范围检查当前改动，列出缺陷、证据和缺少的回归用例。",
+	"homepage": "https://github.com/1Yie/husk-plugins/tree/main/plugins/change-review",
+	"settings": {
+		"language": "中文"
+	},
+	"capabilities": {
+		"commands": [
+			{
+				"name": "review",
+				"description": "按影响范围检查当前改动，列出缺陷、证据和缺少的回归用例。",
+				"action": "prompt:审查当前工作区尚未提交的修改。先检查 git status、暂存和未暂存差异，再按影响排序列出可复现问题、文件位置、修复建议和缺少的回归用例。不要修改文件。 请用{{settings.language}}回答。"
+			}
+		]
+	}
+}

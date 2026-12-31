@@ -1,0 +1,22 @@
+{
+	"schemaVersion": 2,
+	"id": "release-notes",
+	"name": "发布说明",
+	"version": "1.1.0",
+	"category": "发布文档",
+	"author": "1Yie",
+	"description": "从上次发布后的提交中整理面向用户的更新说明。",
+	"homepage": "https://github.com/1Yie/husk-plugins/tree/main/plugins/release-notes",
+	"settings": {
+		"language": "中文"
+	},
+	"capabilities": {
+		"commands": [
+			{
+				"name": "notes",
+				"description": "从上次发布后的提交中整理面向用户的更新说明。",
+				"action": "prompt:从当前分支最近的发布标签到 HEAD 检查提交与代码变化，按新功能、修复和兼容性整理发布说明。标明未验证项，不包含未提交修改，不执行发布。 请用{{settings.language}}回答。"
+			}
+		]
+	}
+}
