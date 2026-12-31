@@ -4,10 +4,16 @@ import { loadAndValidateCatalog } from './lib.mjs';
 
 const rootDir = process.cwd();
 const outDir = path.join(rootDir, 'dist');
-const { catalog, json, totalBytes } = loadAndValidateCatalog(rootDir);
+const { catalog, json, totalBytes, artifactCopies } =
+	loadAndValidateCatalog(rootDir);
 
 fs.rmSync(outDir, { recursive: true, force: true });
 fs.mkdirSync(outDir, { recursive: true });
+for (const { src, relOut } of artifactCopies) {
+	const dest = path.join(outDir, relOut);
+	fs.mkdirSync(path.dirname(dest), { recursive: true });
+	fs.copyFileSync(src, dest);
+}
 fs.writeFileSync(path.join(outDir, 'plugins.json'), json, 'utf8');
 fs.writeFileSync(path.join(outDir, '.nojekyll'), '', 'utf8');
 

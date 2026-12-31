@@ -1,8 +1,12 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 export const PLUGINS_DIR = 'plugins';
+export const PAGES_BASE_URL =
+	process.env.PAGES_BASE_URL?.replace(/\/+$/, '') ||
+	'https://1yie.github.io/husk-plugins';
 export const MAX_PLUGINS = 100;
 export const MAX_FILES = 32;
 export const MAX_SETTINGS = 16;
@@ -19,6 +23,7 @@ const MAX_REQUIRED_ENV = 16;
 const VALID_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const VALID_PLUGIN_ID_RE = /^[a-z0-9_-]{1,64}$/;
 const VALID_WASM_FILE_RE = /^[A-Za-z0-9_-]+\.wasm$/;
+const VALID_VERSION_SEG_RE = /^[A-Za-z0-9._-]+$/;
 const VALID_SHA256_RE = /^[0-9a-f]{64}$/;
 const HOOK_EVENTS = new Set([
 	'on_user_input',
@@ -118,7 +123,7 @@ function walkPluginFiles(rootDir, currentDir = rootDir, out = []) {
 	return out;
 }
 
-export function validatePluginDir(dirName, dirPath) {
+export function validatePluginDir(dirName, dirPath, artifactsOut = []) {
 	const label = `plugins/${dirName}`;
 	if (!VALID_PLUGIN_ID_RE.test(dirName)) {
 		throw new Error(`${label}: 目录名必须为 1-64 位小写字母、数字、_ 或 -`);
@@ -167,9 +172,6 @@ export function validatePluginDir(dirName, dirPath) {
 	if (manifest.files !== undefined) {
 		throw new Error(`${label}: 源文件 manifest.json 不得预嵌 files，请放入 skills/ 或 agents/`);
 	}
-	if (manifest.schemaVersion === 3) {
-		validateSchemaV3Fields(manifest, label);
-	}
 
 	for (const field of STRING_FIELDS) {
 		if (manifest[field] !== undefined && typeof manifest[field] !== 'string') {
@@ -205,17 +207,23 @@ export function validatePluginDir(dirName, dirPath) {
 
 	const files = {};
 	const markdownPaths = [];
+	const wasmPaths = [];
 	for (const { rel, full } of entries) {
 		if (rel === 'manifest.json' || rel === 'README.md') continue;
 		if (VALID_SKILL_RE.test(rel) || VALID_AGENT_RE.test(rel)) {
 			markdownPaths.push({ rel, full });
+		} else if (VALID_WASM_FILE_RE.test(rel)) {
+			wasmPaths.push({ rel, full });
 		} else {
 			throw new Error(
-				`${label}: 不支持的文件路径 ${rel}（仅允许 manifest.json、README.md、skills/<id>/SKILL.md、agents/<id>.md）`
+				`${label}: 不支持的文件路径 ${rel}（仅允许 manifest.json、README.md、skills/<id>/SKILL.md、agents/<id>.md 或根目录单个 *.wasm）`
 			);
 		}
 	}
 
+	if (wasmPaths.length > 1) {
+		throw new Error(`${label}: 插件目录最多包含 1 个根目录 .wasm 文件`);
+	}
 	if (markdownPaths.length > MAX_FILES) {
 		throw new Error(`${label}: Markdown 文件最多 ${MAX_FILES} 个`);
 	}
@@ -223,6 +231,36 @@ export function validatePluginDir(dirName, dirPath) {
 	const schemaVersion = manifest.schemaVersion ?? 2;
 	if (markdownPaths.length > 0 && ![2, 3].includes(schemaVersion)) {
 		throw new Error(`${label}: 包含 skills/agents 文件时 schemaVersion 必须为 2 或 3`);
+	}
+	let bundledWasm;
+	if (wasmPaths.length === 1) {
+		if (schemaVersion !== 3 || manifest.kind !== 'wasm') {
+			throw new Error(`${label}: 包含 .wasm 文件时须设置 schemaVersion: 3 且 kind: "wasm"`);
+		}
+		if (manifest.artifacts?.wasm !== undefined) {
+			throw new Error(`${label}: 已提交 .wasm 文件，请勿在 manifest.json 手写 artifacts.wasm`);
+		}
+		if (!manifest.version || !VALID_VERSION_SEG_RE.test(manifest.version)) {
+			throw new Error(`${label}: 包含 .wasm 文件时必须填写合法 version（字母、数字、._-）`);
+		}
+		const target = wasmPaths[0];
+		const bytes = fs.readFileSync(target.full);
+		if (bytes.byteLength <= 0 || bytes.byteLength > MAX_WASM_BYTES) {
+			throw new Error(`${label}: ${target.rel} 大小须在 1 字节至 8 MiB 之间`);
+		}
+		const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+		const relOut = `artifacts/${dirName}/${manifest.version}/${target.rel}`;
+		bundledWasm = {
+			path: target.rel,
+			url: `${PAGES_BASE_URL}/${relOut}`,
+			sha256,
+			size: bytes.byteLength,
+		};
+		artifactsOut.push({ src: target.full, relOut });
+	}
+
+	if (schemaVersion === 3) {
+		validateSchemaV3Fields(manifest, label, wasmPaths.length > 0);
 	}
 
 	const state = { remaining: MAX_EXPANDED_BYTES };
@@ -291,6 +329,12 @@ export function validatePluginDir(dirName, dirPath) {
 	const packed = {
 		...manifest,
 		...(markdownPaths.length > 0 ? { schemaVersion, files } : {}),
+		...(bundledWasm
+			? {
+					schemaVersion: 3,
+					artifacts: { ...(manifest.artifacts ?? {}), wasm: bundledWasm },
+				}
+			: {}),
 	};
 
 	const packedBytes = byteLen(JSON.stringify(packed));
@@ -313,8 +357,8 @@ function isStrictHttps(raw, allowQuery = false) {
 	}
 }
 
-function validateSchemaV3Fields(manifest, label) {
-	let hasWasmArtifact = false;
+function validateSchemaV3Fields(manifest, label, hasBundledWasm = false) {
+	let hasWasmArtifact = hasBundledWasm;
 	if (manifest.artifacts !== undefined) {
 		if (!isPlainObject(manifest.artifacts)) {
 			throw new Error(`${label}: artifacts 必须是对象`);
@@ -472,10 +516,12 @@ export function loadAndValidateCatalog(rootDir, options = {}) {
 
 	const seen = new Set();
 	const plugins = [];
+	const artifactCopies = [];
 	for (const entry of dirEntries) {
 		const packed = validatePluginDir(
 			entry.name,
-			path.join(pluginsRoot, entry.name)
+			path.join(pluginsRoot, entry.name),
+			artifactCopies
 		);
 		if (seen.has(packed.id)) {
 			throw new Error(`目录中存在重复插件 ID: ${packed.id}`);
@@ -502,5 +548,5 @@ export function loadAndValidateCatalog(rootDir, options = {}) {
 	if (totalBytes > MAX_CATALOG_BYTES) {
 		throw new Error(`生成的 plugins.json 为 ${totalBytes} 字节，超过 1 MiB 上限`);
 	}
-	return { catalog, json, totalBytes };
+	return { catalog, json, totalBytes, artifactCopies };
 }

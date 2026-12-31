@@ -22,7 +22,7 @@ plugins/
    - `id` 与目录名一致，长度 `1..=64`，仅允许 `a-z`、`0-9`、`_`、`-`（禁止大写）
    - `schemaVersion` 为 `2` 或 `3`，不得包含 `kind: "mcp"` 或非 `wasm` 的 `entry`
    - `schemaVersion: 3` 额外支持：
-     - `artifacts.wasm`：`path`（根目录 `*.wasm`）、无凭据无查询 `https://` `url`、64 位小写 `sha256`、`size`（≤ 8 MiB）
+     - `artifacts.wasm`：可将单个 `*.wasm`（≤ 8 MiB）直接放在 `plugins/<id>/` 根目录（`build.mjs` 会自动计算 `sha256`、`size` 并发布至 `artifacts/<id>/<version>/<file>`），也可手动声明外部无凭据无查询 `https://` `url`、64 位小写 `sha256`、`size`
      - `wasmHooks`：最多 16 项，事件支持 `on_user_input`、`before_tool_execute`、`after_tool_execute`、`on_state_transition`、`on_response`（须配合 `kind: "wasm"`）
      - `mcpServers`：最多 8 项，仅支持公开 `http`（HTTPS 无凭据）或 `stdio`（禁内嵌 `env` 值，可声明 `requiredEnv`）连接模板，禁止内嵌 `headers` / `oauth` / `env`
    - 仅支持 `skills/<id>/SKILL.md` 与 `agents/<id>.md`（最多 32 个文件，不可在 `manifest.json` 内预嵌 `files`）
