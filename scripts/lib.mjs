@@ -10,9 +10,23 @@ export const MAX_SETTING_VALUE_BYTES = 1024;
 export const MAX_MANIFEST_BYTES = 65536;
 export const MAX_EXPANDED_BYTES = 65536;
 export const MAX_CATALOG_BYTES = 1024 * 1024;
+export const MAX_WASM_BYTES = 8 * 1024 * 1024;
+const MAX_MCP_SERVERS = 8;
+const MAX_WASM_HOOKS = 16;
+const MAX_ARGS = 32;
+const MAX_REQUIRED_ENV = 16;
 
 const VALID_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const VALID_PLUGIN_ID_RE = /^[a-z0-9_-]{1,64}$/;
+const VALID_WASM_FILE_RE = /^[A-Za-z0-9_-]+\.wasm$/;
+const VALID_SHA256_RE = /^[0-9a-f]{64}$/;
+const HOOK_EVENTS = new Set([
+	'on_user_input',
+	'before_tool_execute',
+	'after_tool_execute',
+	'on_state_transition',
+	'on_response',
+]);
 const VALID_SKILL_RE = /^skills\/([A-Za-z0-9_-]{1,64})\/SKILL\.md$/;
 const VALID_AGENT_RE = /^agents\/([A-Za-z0-9_-]{1,64})\.md$/;
 const HTTPS_FIELDS = [
@@ -144,11 +158,17 @@ export function validatePluginDir(dirName, dirPath) {
 	if (manifest.kind === 'mcp' || (manifest.entry != null && manifest.kind !== 'wasm')) {
 		throw new Error(`${label}: 插件目录不接受 MCP 服务或非 wasm 入口`);
 	}
-	if (manifest.schemaVersion !== undefined && manifest.schemaVersion !== 2 && manifest.schemaVersion !== 1) {
+	if (
+		manifest.schemaVersion !== undefined &&
+		![1, 2, 3].includes(manifest.schemaVersion)
+	) {
 		throw new Error(`${label}: 不支持的 schemaVersion (${manifest.schemaVersion})`);
 	}
 	if (manifest.files !== undefined) {
 		throw new Error(`${label}: 源文件 manifest.json 不得预嵌 files，请放入 skills/ 或 agents/`);
+	}
+	if (manifest.schemaVersion === 3) {
+		validateSchemaV3Fields(manifest, label);
 	}
 
 	for (const field of STRING_FIELDS) {
@@ -201,8 +221,8 @@ export function validatePluginDir(dirName, dirPath) {
 	}
 
 	const schemaVersion = manifest.schemaVersion ?? 2;
-	if (markdownPaths.length > 0 && schemaVersion !== 2) {
-		throw new Error(`${label}: 包含 skills/agents 文件时 schemaVersion 必须为 2`);
+	if (markdownPaths.length > 0 && ![2, 3].includes(schemaVersion)) {
+		throw new Error(`${label}: 包含 skills/agents 文件时 schemaVersion 必须为 2 或 3`);
 	}
 
 	const state = { remaining: MAX_EXPANDED_BYTES };
@@ -230,7 +250,7 @@ export function validatePluginDir(dirName, dirPath) {
 					throw new Error(`${label}: 命令名称重复 (${cmd.name})`);
 				}
 				commandNames.add(cmd.name);
-				if (schemaVersion === 2 && cmd.action.startsWith('prompt:')) {
+				if ([2, 3].includes(schemaVersion) && cmd.action.startsWith('prompt:')) {
 					renderTemplate(
 						cmd.action.slice('prompt:'.length),
 						settings,
@@ -270,7 +290,7 @@ export function validatePluginDir(dirName, dirPath) {
 
 	const packed = {
 		...manifest,
-		...(markdownPaths.length > 0 ? { schemaVersion: 2, files } : {}),
+		...(markdownPaths.length > 0 ? { schemaVersion, files } : {}),
 	};
 
 	const packedBytes = byteLen(JSON.stringify(packed));
@@ -279,6 +299,103 @@ export function validatePluginDir(dirName, dirPath) {
 	}
 
 	return packed;
+}
+
+function isStrictHttps(raw, allowQuery = false) {
+	if (typeof raw !== 'string' || !raw.trim() || raw.length > 2048) return false;
+	try {
+		const u = new URL(raw.trim());
+		if (u.protocol !== 'https:' || u.username || u.password || !u.hostname) return false;
+		if (!allowQuery && (u.search || u.hash)) return false;
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function validateSchemaV3Fields(manifest, label) {
+	let hasWasmArtifact = false;
+	if (manifest.artifacts !== undefined) {
+		if (!isPlainObject(manifest.artifacts)) {
+			throw new Error(`${label}: artifacts 必须是对象`);
+		}
+		for (const key of Object.keys(manifest.artifacts)) {
+			if (key !== 'wasm') throw new Error(`${label}: 不支持的制品类型 ${key}`);
+		}
+		if (manifest.artifacts.wasm !== undefined) {
+			const w = manifest.artifacts.wasm;
+			if (
+				!isPlainObject(w) ||
+				typeof w.path !== 'string' ||
+				!VALID_WASM_FILE_RE.test(w.path) ||
+				!isStrictHttps(w.url, false) ||
+				typeof w.sha256 !== 'string' ||
+				!VALID_SHA256_RE.test(w.sha256) ||
+				!Number.isInteger(w.size) ||
+				w.size <= 0 ||
+				w.size > MAX_WASM_BYTES
+			) {
+				throw new Error(`${label}: 无效的 artifacts.wasm 声明`);
+			}
+			if (manifest.kind !== 'wasm') {
+				throw new Error(`${label}: 包含 WASM 制品时 kind 必须为 wasm`);
+			}
+			hasWasmArtifact = true;
+		}
+	}
+	if (manifest.wasmHooks !== undefined) {
+		if (!Array.isArray(manifest.wasmHooks) || manifest.wasmHooks.length > MAX_WASM_HOOKS) {
+			throw new Error(`${label}: wasmHooks 必须是数组且不超过 ${MAX_WASM_HOOKS} 项`);
+		}
+		if (manifest.wasmHooks.length > 0 && (manifest.kind !== 'wasm' || (!hasWasmArtifact && !manifest.entry))) {
+			throw new Error(`${label}: wasmHooks 需要 kind=wasm 并提供模块`);
+		}
+		for (const h of manifest.wasmHooks) {
+			if (!isPlainObject(h) || typeof h.event !== 'string' || !HOOK_EVENTS.has(h.event)) {
+				throw new Error(`${label}: 无效的 wasmHooks 事件`);
+			}
+			if (h.timeoutMs !== undefined && (!Number.isInteger(h.timeoutMs) || h.timeoutMs < 50 || h.timeoutMs > 5000)) {
+				throw new Error(`${label}: wasmHooks.timeoutMs 须在 50 至 5000 之间`);
+			}
+		}
+	}
+	if (manifest.mcpServers !== undefined) {
+		if (!Array.isArray(manifest.mcpServers) || manifest.mcpServers.length > MAX_MCP_SERVERS) {
+			throw new Error(`${label}: mcpServers 必须是数组且不超过 ${MAX_MCP_SERVERS} 项`);
+		}
+		const seen = new Set();
+		for (const s of manifest.mcpServers) {
+			if (!isPlainObject(s)) throw new Error(`${label}: 无效的 mcpServers 项`);
+			if ('headers' in s || 'env' in s || 'oauth' in s) {
+				throw new Error(`${label}: mcpServers 不能内嵌凭据、请求头或环境变量值`);
+			}
+			if (typeof s.id !== 'string' || !VALID_PLUGIN_ID_RE.test(s.id) || s.id.includes('__') || s.id.endsWith('_')) {
+				throw new Error(`${label}: 无效的 mcpServers id (${s.id})`);
+			}
+			if (seen.has(s.id)) throw new Error(`${label}: mcpServers id 重复 (${s.id})`);
+			seen.add(s.id);
+			if (typeof s.name !== 'string' || !s.name.trim()) {
+				throw new Error(`${label}: mcpServers.${s.id} 缺少名称`);
+			}
+			if (s.transport === 'http') {
+				if ('command' in s || 'args' in s || 'requiredEnv' in s || !isStrictHttps(s.url, false)) {
+					throw new Error(`${label}: mcpServers.${s.id} 远程 HTTP 配置无效`);
+				}
+			} else if (s.transport === 'stdio') {
+				if ('url' in s || typeof s.command !== 'string' || !s.command.trim()) {
+					throw new Error(`${label}: mcpServers.${s.id} 本地 stdio 配置无效`);
+				}
+				if (s.args !== undefined && (!Array.isArray(s.args) || s.args.length > MAX_ARGS || s.args.some((a) => typeof a !== 'string'))) {
+					throw new Error(`${label}: mcpServers.${s.id} args 无效`);
+				}
+				if (s.requiredEnv !== undefined && (!Array.isArray(s.requiredEnv) || s.requiredEnv.length > MAX_REQUIRED_ENV || s.requiredEnv.some((e) => typeof e !== 'string' || !VALID_NAME_RE.test(e)))) {
+					throw new Error(`${label}: mcpServers.${s.id} requiredEnv 无效`);
+				}
+			} else {
+				throw new Error(`${label}: mcpServers.${s.id} transport 仅支持 http 或 stdio`);
+			}
+		}
+	}
 }
 
 function compareSemver(a, b) {
