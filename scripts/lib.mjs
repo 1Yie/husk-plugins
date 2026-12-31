@@ -15,7 +15,16 @@ const VALID_NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const VALID_PLUGIN_ID_RE = /^[a-z0-9_-]{1,64}$/;
 const VALID_SKILL_RE = /^skills\/([A-Za-z0-9_-]{1,64})\/SKILL\.md$/;
 const VALID_AGENT_RE = /^agents\/([A-Za-z0-9_-]{1,64})\.md$/;
-const HTTPS_FIELDS = ['homepage', 'website', 'image', 'preview', 'banner'];
+const HTTPS_FIELDS = [
+	'homepage',
+	'website',
+	'icon',
+	'avatar',
+	'logo',
+	'image',
+	'preview',
+	'banner',
+];
 const STRING_FIELDS = ['category', 'overview', 'summary', 'author', 'description'];
 
 const encoder = new TextEncoder();

@@ -25,7 +25,7 @@ plugins/
    - `settings` 最多 16 个纯文本键值对，值不超过 1024 字节，正文中 `{{settings.xxx}}` 必须存在
    - 显式命令名、技能名 `<id>` 和子代理名 `agent-<id>` 不可重名
    - 单插件打包后 JSON 不超过 64 KiB，模板展开总内容不超过 64 KiB
-   - `homepage`/`website`/`image`/`preview`/`banner` 若填写，须为 `https://` URL
+   - `icon`/`avatar`/`logo`/`homepage`/`website`/`image`/`preview`/`banner` 若填写，须为不含凭据的 `https://` URL（无头像时客户端默认显示插件图标）
    - 全量目录最多 100 个插件，生成后的 `plugins.json` 不超过 1 MiB
 3. 本地执行校验与构建：
 
