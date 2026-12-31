@@ -1,0 +1,55 @@
+{
+	"schemaVersion": 3,
+	"id": "sandbox-demo",
+	"name": "复合能力示例",
+	"version": "0.1.0",
+	"category": "示例模板",
+	"author": "1Yie",
+	"kind": "wasm",
+	"description": "同时演示 WASM 工具、WASM 沙箱 Hook、内嵌技能与配套 MCP 服务声明的复合插件。",
+	"overview": "用于验证 Husk schemaVersion 3 复合插件能力的示例插件：包含 WASI-P1 沙箱工具、on_user_input WASM Hook、内嵌技能以及 1 个默认不勾选的远程 HTTPS MCP 依赖声明（安装后默认禁用，需手动授权；远程 MCP 仅作演示，启用前请替换为你的真实端点）。",
+	"homepage": "https://github.com/1Yie/husk-plugins/tree/main/plugins/sandbox-demo",
+	"settings": {
+		"greeting": "你好"
+	},
+	"capabilities": {
+		"commands": [
+			{
+				"name": "ping",
+				"description": "调用 WASI-P1 沙箱工具并返回状态",
+				"action": "tool:sandbox_ping"
+			},
+			{
+				"name": "guide",
+				"description": "说明复合插件结构与授权方式",
+				"action": "prompt:{{settings.greeting}}，请简要说明 sandbox-demo 插件包含的 WASM 工具、WASM Hook、内嵌技能和 MCP 声明，以及为什么默认禁用。"
+			}
+		],
+		"tools": [
+			{
+				"name": "sandbox_ping",
+				"description": "在无文件、无网络的 WASI-P1 沙箱中运行并返回状态文本",
+				"parameters": {
+					"type": "object",
+					"properties": {}
+				}
+			}
+		]
+	},
+	"wasmHooks": [
+		{
+			"event": "on_user_input",
+			"timeoutMs": 1500
+		}
+	],
+	"mcpServers": [
+		{
+			"id": "demo-mcp",
+			"name": "示例远程 MCP",
+			"description": "仅作展示用途的 HTTPS MCP 依赖声明，默认不勾选；如需连接请替换为真实 MCP 地址。",
+			"transport": "http",
+			"url": "https://mcp.example.org/v1",
+			"required": false
+		}
+	]
+}
